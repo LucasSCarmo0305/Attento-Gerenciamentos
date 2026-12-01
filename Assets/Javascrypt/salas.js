@@ -83,6 +83,39 @@ function carregarDados() {
   return dadosIniciaisUnidades;
 }
 
+function obterDataHoje() {
+  const hoje = new Date();
+  const ano = hoje.getFullYear();
+  const mes = String(hoje.getMonth() + 1).padStart(2, '0');
+  const dia = String(hoje.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
+}
+
+function registrarLocacaoNoFinanceiro(sala, dia, chave, modo, profissional, reservaId) {
+  const contasSalvas = JSON.parse(localStorage.getItem('financeiro_data')) || [];
+
+  const valor = modo === 'turno' ? sala.precios[chave] : sala.precios.hora;
+  const horario = modo === 'turno' ? 'Turno ' + rotulosTurno[chave] : 'Hora Extra ' + chave;
+
+  contasSalvas.push({
+    reservaId: reservaId,
+    descricao: 'Locação ' + sala.nome + ' - ' + rotulosDias[dia] + ' - ' + horario + ' (' + profissional.nome + ')',
+    categoria: 'locacao',
+    valor: valor,
+    vencimento: obterDataHoje(),
+    status: 'pendente'
+  });
+
+  localStorage.setItem('financeiro_data', JSON.stringify(contasSalvas));
+}
+
+function removerLocacaoDoFinanceiro(reservaId) {
+  if (!reservaId) return;
+  const contasSalvas = JSON.parse(localStorage.getItem('financeiro_data')) || [];
+  const contasRestantes = contasSalvas.filter(function (c) { return c.reservaId !== reservaId; });
+  localStorage.setItem('financeiro_data', JSON.stringify(contasRestantes));
+}
+
 let dadosUnidades = carregarDados();
 let unidadeAtual = 'europa';
 let modoAtual = 'turno';
@@ -523,6 +556,7 @@ if (gridBody) {
         });
 
         document.getElementById('btnCancelarSlot').addEventListener('click', function () {
+          removerLocacaoDoFinanceiro(slot.reservaId);
           if (modoAtual === 'turno') {
             sala.slots[dia][chave] = criarSlotLivre();
           } else {
@@ -538,6 +572,7 @@ if (gridBody) {
         `;
 
         document.getElementById('btnLiberarSlot').addEventListener('click', function () {
+          removerLocacaoDoFinanceiro(slot.reservaId);
           if (modoAtual === 'turno') {
             sala.slots[dia][chave] = criarSlotLivre();
           } else {
@@ -585,7 +620,17 @@ if (formularioAlocacao) {
     };
 
     const novoStatus = document.getElementById('f-pendente').checked ? 'pendente' : 'ocupado';
-    const novoSlot = { status: novoStatus, profissional: objetoProfissional };
+    const reservaId = String(Date.now());
+    const novoSlot = { status: novoStatus, profissional: objetoProfissional, reservaId: reservaId };
+
+    registrarLocacaoNoFinanceiro(
+      sala,
+      slotSelecionado.dia,
+      slotSelecionado.chave,
+      slotSelecionado.modo,
+      objetoProfissional,
+      reservaId
+    );
 
     if (slotSelecionado.modo === 'turno') {
       sala.slots[slotSelecionado.dia][slotSelecionado.chave] = novoSlot;

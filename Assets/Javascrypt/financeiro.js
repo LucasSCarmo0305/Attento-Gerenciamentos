@@ -27,15 +27,39 @@ function obterNomeCategoria(categoria) {
   return 'Despesa';
 }
 
+function ehDespesa(conta) {
+  return (conta.categoria || conta.cat) === 'outros';
+}
+
+function obterDataHoje() {
+  const hoje = new Date();
+  const ano = hoje.getFullYear();
+  const mes = String(hoje.getMonth() + 1).padStart(2, '0');
+  const dia = String(hoje.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
+}
+
+function atualizarVencidas() {
+  const hoje = obterDataHoje();
+  contas.forEach((c) => {
+    if (c.status === 'pendente' && c.vencimento && c.vencimento < hoje) {
+      c.status = 'vencido';
+    }
+  });
+}
+
 function atualizarSumario() {
-  const total = contas.reduce((acc, c) => acc + Number(c.valor || 0), 0);
-  const despesas = contas
-    .filter((c) => (c.categoria || c.cat) === 'outros')
+  const receitas = contas.filter((c) => !ehDespesa(c));
+  const despesas = contas.filter((c) => ehDespesa(c));
+
+  const total = receitas.reduce((acc, c) => acc + Number(c.valor || 0), 0);
+  const totalDespesas = despesas.reduce((acc, c) => acc + Number(c.valor || 0), 0);
+
+  const receitasPagas = receitas
+    .filter((c) => c.status === 'pago')
     .reduce((acc, c) => acc + Number(c.valor || 0), 0);
-  const recebido = contas
-    .filter((c) => c.status === 'pago' && (c.categoria || c.cat) !== 'outros')
-    .reduce((acc, c) => acc + Number(c.valor || 0), 0) - contas
-    .filter((c) => c.status === 'pago' && (c.categoria || c.cat) === 'outros')
+  const despesasPagas = despesas
+    .filter((c) => c.status === 'pago')
     .reduce((acc, c) => acc + Number(c.valor || 0), 0);
 
   const elTotal = document.getElementById('totalFaturado');
@@ -43,8 +67,8 @@ function atualizarSumario() {
   const elDespesas = document.getElementById('totalDespesas');
 
   if (elTotal) elTotal.innerText = formatarMoeda(total);
-  if (elRecebido) elRecebido.innerText = formatarMoeda(recebido);
-  if (elDespesas) elDespesas.innerText = formatarMoeda(despesas);
+  if (elRecebido) elRecebido.innerText = formatarMoeda(receitasPagas - despesasPagas);
+  if (elDespesas) elDespesas.innerText = formatarMoeda(totalDespesas);
 }
 
 function ordenarContas(lista) {
@@ -191,13 +215,13 @@ window.excluirConta = function (indice) {
 };
 
 function salvarEAtualizarVisual() {
+  atualizarVencidas();
   localStorage.setItem('financeiro_data', JSON.stringify(contas));
   atualizarSumario();
   const abaAtiva = document.querySelector('.tab.active');
   const filtroAtivo = abaAtiva ? abaAtiva.dataset.filter : 'todos';
   carregarTabela(filtroAtivo);
 }
-
 
 function carregarExcelJS() {
   return new Promise((resolve, reject) => {
@@ -233,7 +257,6 @@ async function exportarExcelFormatado() {
     views: [{ state: 'frozen', ySplit: 4, showGridLines: true }]
   });
 
-  // Larguras das colunas 
   sheet.columns = [
     { key: 'descricao', width: 40 },
     { key: 'categoria', width: 16 },
@@ -249,7 +272,6 @@ async function exportarExcelFormatado() {
     right: { style: 'thin', color: { argb: 'FFD9E2EC' } }
   };
 
-  // === Linha 1: Título ===
   sheet.mergeCells('A1:E1');
   const celulaTitulo = sheet.getCell('A1');
   celulaTitulo.value = 'ATTENTO SAÚDE INTEGRAL · RELATÓRIO FINANCEIRO';
@@ -258,7 +280,6 @@ async function exportarExcelFormatado() {
   celulaTitulo.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
   sheet.getRow(1).height = 30;
 
-  // === Linha 2: Subtítulo ===
   const dataBR = new Date().toLocaleDateString('pt-BR');
   sheet.mergeCells('A2:E2');
   const celulaSub = sheet.getCell('A2');
@@ -268,9 +289,7 @@ async function exportarExcelFormatado() {
   celulaSub.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
   sheet.getRow(2).height = 22;
 
-  // Linha 3: Espaço
   sheet.getRow(3).height = 10;
-
 
   const headerRow = sheet.getRow(4);
   headerRow.values = ['Descrição', 'Categoria', 'Valor (R$)', 'Vencimento', 'Status'];
@@ -287,7 +306,6 @@ async function exportarExcelFormatado() {
     cell.border = bordaFina;
   });
 
-  // Paletas de cores por categoria e status
   const estilosCategoria = {
     locacao: { bg: 'FFE0F2FE', cor: 'FF0369A1' },
     convenio: { bg: 'FFF3E8FF', cor: 'FF6B21A8' },
@@ -315,7 +333,6 @@ async function exportarExcelFormatado() {
     const statusCod = (c.status || 'pendente').toLowerCase();
     const nomeStatus = statusCod.charAt(0).toUpperCase() + statusCod.slice(1);
 
-    
     let valorVencimento = '-';
     if (c.vencimento && c.vencimento.includes('-')) {
       const [ano, mes, dia] = c.vencimento.split('-').map(Number);
@@ -324,7 +341,6 @@ async function exportarExcelFormatado() {
       }
     }
 
-    // Acumuladores do resumo
     if (categoriaCod === 'outros') {
       totalDespesas += valorNum;
       if (statusCod === 'pago') saldoRecebido -= valorNum;
@@ -350,19 +366,16 @@ async function exportarExcelFormatado() {
       cell.border = bordaFina;
       cell.alignment = { vertical: 'middle', horizontal: 'left' };
 
-      // Coluna 1: Descrição
       if (colNumber === 1) {
         cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
       }
 
-      // Coluna 2: Categoria
       if (colNumber === 2) {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
         cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: estCat.cor } };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: estCat.bg } };
       }
 
-      // Coluna 3: Valor (R$)
       if (colNumber === 3) {
         cell.numFmt = '"R$ "#,##0.00';
         cell.alignment = { vertical: 'middle', horizontal: 'right' };
@@ -374,7 +387,6 @@ async function exportarExcelFormatado() {
         };
       }
 
-      // Coluna 4: Vencimento
       if (colNumber === 4) {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
         if (valorVencimento instanceof Date) {
@@ -383,7 +395,6 @@ async function exportarExcelFormatado() {
         cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF475569' } };
       }
 
-      // Coluna 5: Status
       if (colNumber === 5) {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
         cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: estStatus.cor } };
@@ -394,13 +405,11 @@ async function exportarExcelFormatado() {
 
   const ultimaLinhaDados = primeiraLinhaDados + listaOrdenada.length - 1;
 
-  // Filtro automático na tabela principal
   sheet.autoFilter = {
     from: 'A4',
     to: `E${ultimaLinhaDados}`
   };
 
-  // === Bloco de Resumo Financeiro com Fórmulas Reais ===
   const inicioResumo = ultimaLinhaDados + 2;
 
   sheet.mergeCells(`A${inicioResumo}:C${inicioResumo}`);
@@ -485,7 +494,6 @@ async function exportarExcelFormatado() {
     cellVal.alignment = { vertical: 'middle', horizontal: 'right' };
   });
 
-  // === Gera e baixa o arquivo .xlsx ===
   const buffer = await workbook.xlsx.writeBuffer();
   const arquivoBlob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -580,6 +588,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  atualizarVencidas();
   atualizarSumario();
   carregarTabela('todos');
 });
