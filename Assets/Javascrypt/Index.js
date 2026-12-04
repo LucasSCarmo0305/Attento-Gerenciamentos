@@ -148,14 +148,28 @@ function lerSalas() {
 function lerConveniencias() {
   const produtos = carregarLista('attento_produtos', []);
   const consumos = carregarLista('attento_consumos', []);
-  const mesAtual = hojeISO().slice(0, 7);
+  const hoje = hojeISO();
+  const mesAtual = hoje.slice(0, 7);
 
-  const resultado = { total: 0, pendente: 0, qtdPendentes: 0, porProduto: [], porComprador: [] };
+  const resultado = {
+    total: 0,
+    pendente: 0,
+    qtdPendentes: 0,
+    pagoHoje: 0,
+    porProduto: [],
+    porComprador: []
+  };
   const totaisProduto = {};
   const totaisComprador = {};
 
   for (let i = 0; i < consumos.length; i++) {
     const c = consumos[i];
+
+    // Pago hoje: usa a data do pagamento; registros antigos usam a data do consumo
+    if (c.status === 'pago') {
+      const dataPagamento = c.dataPagamento ? paraISO(c.dataPagamento) : paraISO(c.data);
+      if (dataPagamento === hoje) resultado.pagoHoje += Number(c.valor || 0);
+    }
 
     if (c.data.slice(0, 7) !== mesAtual) continue;
 
@@ -206,7 +220,6 @@ function lerFinanceiro() {
     temDados: contas.length > 0,
     faturamentoHoje: 0,
     totalPago: 0,
-    usouTotal: false,
     aReceber: 0,
     vencidas: 0,
     valorVencidas: 0,
@@ -222,6 +235,7 @@ function lerFinanceiro() {
       status: (c.status || '').toLowerCase().trim(),
       categoria: (c.categoria || c.cat || '').toLowerCase().trim(),
       data: paraISO(c.vencimento || c.data),
+      dataPagamento: paraISO(c.dataPagamento),
       valor: parseFloat(c.valor || 0),
       descricao: c.descricao || c.desc || c.nome || c.profissional || c.titulo || 'Lançamento'
     };
@@ -231,7 +245,9 @@ function lerFinanceiro() {
       // Soma no faturamento apenas se for receita (não for despesa/'outros')
       if (conta.categoria !== 'outros') {
         resultado.totalPago += conta.valor;
-        if (conta.data === hoje) resultado.faturamentoHoje += conta.valor;
+        // Pago hoje: usa a data do pagamento; registros antigos usam o vencimento
+        const dataBase = conta.dataPagamento || conta.data;
+        if (dataBase === hoje) resultado.faturamentoHoje += conta.valor;
       }
     } else {
       // Soma no "A receber" apenas se for receita
@@ -244,11 +260,6 @@ function lerFinanceiro() {
         resultado.valorVencidas += conta.valor;
       }
     }
-  }
-
-  if (resultado.faturamentoHoje === 0 && resultado.totalPago > 0) {
-    resultado.faturamentoHoje = resultado.totalPago;
-    resultado.usouTotal = true;
   }
 
   lista.sort(function (a, b) { return b.data.localeCompare(a.data); });
@@ -270,13 +281,14 @@ function desenharSaudacao() {
 }
 
 function desenharCards(salas, conveniencias, financeiro) {
-  mostrarTexto('dash-faturamento', formatarMoeda(financeiro.faturamentoHoje));
-  if (!financeiro.temDados) {
-    mostrarTexto('kpiFatSub', 'Nenhum lançamento ainda');
-  } else if (financeiro.usouTotal) {
-    mostrarTexto('kpiFatSub', 'Total pago (sem lançamentos hoje)');
+  // Faturamento de hoje = receitas do financeiro pagas hoje + conveniências pagas hoje
+  const faturamentoHoje = financeiro.faturamentoHoje + conveniencias.pagoHoje;
+  mostrarTexto('dash-faturamento', formatarMoeda(faturamentoHoje));
+
+  if (faturamentoHoje === 0) {
+    mostrarTexto('kpiFatSub', 'Nenhum pagamento hoje');
   } else {
-    mostrarTexto('kpiFatSub', 'Pago hoje');
+    mostrarTexto('kpiFatSub', 'Pago hoje (financeiro + conveniências)');
   }
 
   let porcentagem = 0;
@@ -487,13 +499,13 @@ function desenharFinanceiro(financeiro) {
 
       let classe = 'pendente';
       let rotulo = 'Pendente';
-      
+
       if (c.status === 'pago') {
         classe = 'pago';
         rotulo = 'Pago';
       } else if (c.status === 'vencido' || (c.data !== '' && c.data < hojeISO())) {
-        classe = 'pendente'; 
-        rotulo = 'Vencido'; 
+        classe = 'pendente';
+        rotulo = 'Vencido';
       }
 
       html += '<div class="linha-dado">';
@@ -505,7 +517,7 @@ function desenharFinanceiro(financeiro) {
   }
 
   let corVencidas = 'inherit';
-  if (financeiro.vencidas > 0) corVencidas = 'var(--danger)'; 
+  if (financeiro.vencidas > 0) corVencidas = 'var(--danger)';
 
   mostrarHtml('finResumo',
     '<div class="linha-dado"><span>Total recebido</span><strong>' + formatarMoeda(financeiro.totalPago) + '</strong></div>' +

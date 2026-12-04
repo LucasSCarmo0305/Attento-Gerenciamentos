@@ -97,10 +97,14 @@ function registrarLocacaoNoFinanceiro(sala, dia, chave, modo, profissional, rese
   const valor = modo === 'turno' ? sala.precios[chave] : sala.precios.hora;
   const horario = modo === 'turno' ? 'Turno ' + rotulosTurno[chave] : 'Hora Extra ' + chave;
 
+  // Unidade da sala (Attento Europa ou Attento Horizonte)
+  const nomeUnidade = dadosUnidades[unidadeAtual].rotulo;
+
   contasSalvas.push({
     reservaId: reservaId,
-    descricao: 'Locação ' + sala.nome + ' - ' + rotulosDias[dia] + ' - ' + horario + ' (' + profissional.nome + ')',
+    descricao: 'Locação ' + sala.nome + ' · ' + nomeUnidade + ' - ' + rotulosDias[dia] + ' - ' + horario + ' (' + profissional.nome + ')',
     categoria: 'locacao',
+    unidade: nomeUnidade,
     valor: valor,
     vencimento: obterDataHoje(),
     status: 'pendente'

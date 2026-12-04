@@ -576,7 +576,8 @@ document.getElementById('addForm').addEventListener('submit', function (e) {
     qtd: qtd,
     data: data,
     valor: valor,
-    status: 'pendente'
+    status: 'pendente',
+    dataPagamento: ''
   });
 
   filtroMes = data.slice(0, 7);
@@ -612,6 +613,8 @@ document.getElementById('board').addEventListener('click', function (e) {
   if (acao === 'alternar-status') {
     const c = acharConsumo(id);
     c.status = c.status === 'pago' ? 'pendente' : 'pago';
+    // Guarda o dia do pagamento (usado no "Faturamento de hoje" do dashboard)
+    c.dataPagamento = c.status === 'pago' ? hojeISO() : '';
     salvarDados();
     renderizar();
   }

@@ -2,6 +2,84 @@ const CORES = ['#7c8ff0', '#f2a65a', '#3fbf8f', '#e8707d', '#a68cf0', '#f06d9a',
 
 let contas = JSON.parse(localStorage.getItem('financeiro_data')) || [];
 
+// Verifica se alguma reserva da sala tem esse reservaId
+function salaTemReservaId(sala, reservaId) {
+  if (!reservaId) return false;
+  const grupos = [sala.slots, sala.slotsPorHora];
+
+  for (let g = 0; g < grupos.length; g++) {
+    const grupo = grupos[g];
+    if (!grupo) continue;
+
+    const dias = Object.keys(grupo);
+    for (let d = 0; d < dias.length; d++) {
+      const itens = grupo[dias[d]];
+      if (!itens) continue;
+
+      const chaves = Object.keys(itens);
+      for (let k = 0; k < chaves.length; k++) {
+        const slot = itens[chaves[k]];
+        if (slot && slot.reservaId === reservaId) return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+// Locações antigas não trazem a unidade (Attento Europa / Attento Horizonte).
+// Descobre pela reserva ou pelo nome da sala e acrescenta na descrição.
+function identificarUnidadeDasLocacoes() {
+  let dadosSalas = null;
+  try {
+    dadosSalas = JSON.parse(localStorage.getItem('attento_dados_unidades'));
+  } catch (erro) {
+    return;
+  }
+  if (!dadosSalas || typeof dadosSalas !== 'object') return;
+
+  let alterou = false;
+
+  contas.forEach(function (conta) {
+    if (conta.categoria !== 'locacao' || conta.unidade) return;
+
+    const descricao = conta.descricao || '';
+    let candidatos = [];
+
+    Object.keys(dadosSalas).forEach(function (chave) {
+      const unidade = dadosSalas[chave];
+      if (!unidade || !Array.isArray(unidade.salas)) return;
+
+      unidade.salas.forEach(function (sala) {
+        const prefixo = 'Locação ' + sala.nome + ' - ';
+        if (descricao.indexOf(prefixo) === 0) {
+          candidatos.push({ unidade: unidade, sala: sala, prefixo: prefixo });
+        }
+      });
+    });
+
+    // Se o nome da sala existe em mais de uma unidade, desempata pela reserva
+    if (candidatos.length > 1) {
+      candidatos = candidatos.filter(function (c) {
+        return salaTemReservaId(c.sala, conta.reservaId);
+      });
+    }
+
+    if (candidatos.length !== 1) return;
+
+    const escolhido = candidatos[0];
+    conta.descricao = 'Locação ' + escolhido.sala.nome + ' · ' + escolhido.unidade.rotulo + ' - ' + descricao.slice(escolhido.prefixo.length);
+    conta.unidade = escolhido.unidade.rotulo;
+    alterou = true;
+  });
+
+  if (alterou) {
+    localStorage.setItem('financeiro_data', JSON.stringify(contas));
+  }
+}
+
+identificarUnidadeDasLocacoes();
+
 let ordenacaoAtual = {
   coluna: 'vencimento',
   direcao: 'asc'
@@ -203,6 +281,8 @@ window.ordenarPor = function (coluna) {
 window.confirmarConta = function (indice) {
   if (confirm('Confirmar o pagamento desta conta?')) {
     contas[indice].status = 'pago';
+    // Guarda o dia do pagamento (usado no "Faturamento de hoje" do dashboard)
+    contas[indice].dataPagamento = obterDataHoje();
     salvarEAtualizarVisual();
   }
 };
@@ -572,12 +652,15 @@ document.addEventListener('DOMContentLoaded', () => {
     formularioAdicionar.addEventListener('submit', (evento) => {
       evento.preventDefault();
 
+      const statusEscolhido = document.getElementById('status').value;
+
       const novaConta = {
         descricao: document.getElementById('descricao').value,
         categoria: document.getElementById('categoria').value,
         valor: converterMoedaParaNumero(document.getElementById('valor').value),
         vencimento: document.getElementById('vencimento').value,
-        status: document.getElementById('status').value
+        status: statusEscolhido,
+        dataPagamento: statusEscolhido === 'pago' ? obterDataHoje() : ''
       };
 
       contas.push(novaConta);
